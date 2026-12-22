@@ -28,13 +28,13 @@ Stock SGLang runs the model's routed 4-bit experts on H100/H200 through the gene
 
 **Provenance.** This kernel builds on public kernel-track code. What was taken, why, and what was added are in [Provenance and credits](../README.md#provenance-and-credits).
 
-**Outcome.** Score 1.409 against a forecast of 1.64. The shortfall was a memory bug in the weight repack, fixed in the next step.
+**Outcome.** Score 1.409 against a forecast of 1.64. Most of the shortfall was the forecast's model of the judge's metric; a memory bug in the weight repack cost the rest and is fixed in the next step.
 
 ## 2. Memory fix and split prefill
 
 **Files:** `srt/layers/muse_spark/muse_spark_nvfp4_moe.py`, `srt/layers/layernorm_sp.py`, `srt/arg_groups/layernorm_sp_hook.py`, `srt/models/muse_spark.py`, `srt/arg_groups/fields/parallel.py`, `srt/environ.py`.
 
-- **Memory fix.** SGLang's post-load staging keeps the previous layer's native weights alive until its hook returns. Repacking a layer before returning those blocks split them and stranded about 0.2 GB per layer. The fix returns the allocator cache at the head of each layer's repack. Weights went from 82.7 back to 69.8 GB per GPU (stock: 69.85), the KV cache from 28.0 back to 37.6 GB, and its capacity from 1.23 to 2.14 million tokens.
+- **Memory fix.** SGLang's post-load staging keeps the previous layer's native weights alive until its hook returns. Repacking a layer before returning those blocks split them and stranded about 0.2 GB per layer. The fix returns the allocator cache at the head of each layer's repack. Weights went from 82.7 back to 69.8 GB per GPU (stock: 69.85), the server's KV reservation from 28.0 back to 37.6 GB, and its capacity from 1.23 to 2.14 million tokens.
 - **Sequence-parallel prefill on Hopper.** SGLang's LayerNorm sequence parallelism splits a long prefill's rows across the GPUs, but required an all-to-all expert backend that Hopper does not have. Here the experts run on all-gathered tokens with the same call as the tensor-parallel path, then reduce-scatter their partial sums back to the shards. Prefills below a size threshold stay replicated.
 
 **Outcome.** 1.700. First-turn time to first token at 1 user fell from 6.37 s to 5.01 s.

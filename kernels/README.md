@@ -95,8 +95,8 @@ The lesson carried into the serving track: every working day opened by reading t
 
 For the serving track the MoE kernel was rebuilt inside SGLang's tree, with stock's rounding (see [serving/README.md](../serving/README.md)). Measured against the fastest public kernel on the same data:
 
-- **On the kernel board's own metric it scores 2.14**, against 2.41 for the board entry, 2.84 for the leader and 2.93 for the floor model.
-- **It takes 1.81, 1.34, 1.22, 1.20, 1.19 and 1.17 times as long** as the public kernel at 1, 8, 16, 32, 128 and 256 tokens.
+- **On the kernel board's own metric the shipped kernel scores 2.05, and a variant without the L2 weight prefetch 2.14**, against 2.41 for the board entry, 2.84 for the leader and 2.93 for the floor model. The variant showed no gain in its serving check and was not shipped. The comparison below was measured on it.
+- **That variant takes 1.81, 1.34, 1.22, 1.20, 1.19 and 1.17 times as long** as the public kernel at 1, 8, 16, 32, 128 and 256 tokens.
 - **The weight stream and the decode are equal.** The difference is the consumer: theirs costs as much as decoding alone (7.17 µs per work item at 8 columns), this one 1.9 µs more (9.07). Their kernel runs at the pace of the stream (8.51 µs per item); this one at 9.9.
 - **Three short routes to close the gap failed:** fixed launch costs (11 to 21% slower), per-warp multiplies in place of narrow `wgmma` (about 1% reachable), and a balanced work queue (slower, 2.075 against 2.14). Closing it needs a rewrite of the consumer's row layout, which was not done.
 
