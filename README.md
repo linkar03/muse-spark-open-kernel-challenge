@@ -4,7 +4,7 @@ Serving an 816B-parameter NVFP4 mixture-of-experts model on 8×H200, measured ag
 
 **Result.** The final SGLang patch reaches **2.437×** stock SGLang's throughput at stock's interactivity (geometric mean over 1, 4, 16 and 32 concurrent users), with outputs that pass the judge's agreement gates and 2.0 GB less GPU memory per GPU than stock. A second sample of the same code scored 2.432×.
 
-**What this repository is.** An engineering record, not a victory lap. It holds the patches exactly as the judge ran them, the judge's receipts for every scored and check run, and the experiments that failed with the reason each one failed. The serving leaderboard was still private when this was written (2026-11-26), so the final rank is unknown, and all positions are provisional until the organizers finish their review.
+**What this repository is.** An engineering record, not a victory lap. It holds the patches exactly as the judge ran them, the judge's receipts for every scored and check run, and the experiments that failed with the reason each one failed. The entry finished 90th of 356 on the public serving leaderboard, about the top quarter; the winner scored 4.123× there. The comparison is in [Final standing and the gap to the winner](#final-standing-and-the-gap-to-the-winner).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/score_by_run_dark.svg">
@@ -14,7 +14,7 @@ Serving an 816B-parameter NVFP4 mixture-of-experts model on 8×H200, measured ag
 | | |
 |---|---|
 | Challenge | [Muse Spark Open Kernel Challenge](https://openkernelchallenge.dev/) (Paradigm, Meta, Andromeda), Oct 22 to Nov 19, 2026, Pacific time. The serving track closed at 07:59 UTC on Nov 20 |
-| Serving track | 8 scored runs, 17 check runs, every one passed the output-agreement gates |
+| Serving track | Final position: 90th of 356. 8 scored runs, 17 check runs, every one passed the output-agreement gates |
 | Kernel track | 5 problems, 623 judged runs recorded. The board entries are public Apache-2.0 kernels plus this project's changes; they rank 164 to 324 out of 896 to 1,741 |
 | Hardware | The judge's 8×H200 node. Local development on one 8 GB laptop GPU, plus short rented sessions on 1×H200, 2×H200 and 4×H100 |
 | Team | One person, working through AI coding agents (see [How this was built](#how-this-was-built)) |
@@ -146,6 +146,40 @@ Job `19289d345d3c4640`, patch sha256 `c25c4a1e…8c49`, flags `--enable-layernor
 
 All eight runs, per load, are in [serving/results/](serving/results/) as CSV, next to the judge's receipts. The 17 check runs are there too.
 
+### Final standing and the gap to the winner
+
+This entry finished **90th of 356** on the public serving leaderboard, about the top quarter. The organizers published every participant's best serving entry as a [pull request](https://github.com/paradigmxyz/muse-spark-open-kernel-challenge/pulls), numbered in order of public score; this one is [number 90](https://github.com/paradigmxyz/muse-spark-open-kernel-challenge/pull/90). The highest public score was 4.494×, 10th 3.703×, 30th 3.141× and the median 1.415×. 44 entries scored 3.0× or more. The organizers reran only the top 30 on held-out data, so this entry was not rerun.
+
+The winner, [DongyunZou](https://github.com/DongyunZou/muse-spark-h200-serving), scored 4.123× on the public leaderboard and 4.416× as the median of three held-out reruns. Both entries, as the judge measured each at the same number of users:
+
+| users | this entry: tokens/s per GPU, per user | winner: tokens/s per GPU, per user | throughput, winner / this entry | ratio to stock, this entry | ratio to stock, winner |
+|---|---|---|---|---|---|
+| 1 | 10,771 at 232.7 | 15,658 at 338.6 | 1.45× | 2.33 | 4.72 |
+| 4 | 18,741 at 106.8 | 28,631 at 163.9 | 1.53× | 2.40 | 4.23 |
+| 16 | 27,463 at 39.2 | 41,811 at 59.5 | 1.52× | 2.55 | 3.86 |
+| 32 | 31,581 at 23.0 | 47,432 at 34.1 | 1.50× | 2.48 | 3.76 |
+
+The winner's server is about 1.5× as fast at every load and 1.69× on the score (4.123 / 2.437). The score gap is larger than the speed gap because the metric reads throughput at stock's per-user speed, so a server that is faster per user is read further up its own curve. The winner's patch adds 6,856 lines in 71 files; this one adds 2,416 lines in 18 files.
+
+What the winning entry has that this one does not, from the winner's own pull-request notes:
+
+- **Fused attention kernels.** Hopper kernels for verify attention and for prefill attention. This entry kept SGLang's stock attention.
+- **A faster expert kernel.** One persistent MoE kernel that also does the post-expert norm and the top-k sum, started from the fastest public kernel (gauravjain14's). Each GPU also holds copies of other GPUs' experts to balance load. This entry's expert kernel was measured 1.17 to 1.81 times slower than that public kernel, and the gap was never closed.
+- **Fused decode collectives.** All-reduces fused with the norms on decode and verify steps, and a small-batch BF16 GEMM for the projections.
+- **More work per speculative step.** An 8-node token tree verified in one pass instead of a chain, and "mixed extend and verify", where running requests keep verifying their draft blocks inside the prefill forward.
+- **Scheduler settings.** Mixed chunks, a prefill delayer, shortest-prefill-first and 32,768-token prefill chunks. This entry used none of them.
+- **Full-model tests outside the judge.** The winner's notes describe them. This project could run the full model only on the judge.
+
+What both entries have:
+
+- **Prefill and draft model.** Sequence-parallel (split) prefill, and the draft model's context projection applied before the gather.
+- **KV cache.** A small sliding-window KV pool, and KV write-back by contiguous span. The write-back change was this entry's largest single step; the same idea later went into SGLang from the winner's entry ([sgl-project/sglang#52465](https://github.com/sgl-project/sglang/pull/52465)).
+- **Tooling.** The winner's README describes a multi-agent workflow with Claude as the coding agent, the same kind of setup as this project's.
+
+The final places, posted on 2026-12-07, reflect a review with SGLang maintainers and not the raw score alone: the highest-scoring entry (4.494×) placed fourth, and the tenth prize went to the entry that was 30th by public score (3.141×).
+
+Another week of the same work would not have closed the gap. It is made of components this project never built into its server.
+
 ### Reproducing
 
 What can be checked from this repository alone:
@@ -207,7 +241,7 @@ The registry is in [experiments/](experiments/). It is the working file, in Ital
 
 ## 7. What I would do differently
 
-The delivered score is a stack of incremental changes on stock SGLang's architecture. The structural ideas that could have moved the score further, above all decoding that keeps running while long prefills are admitted, stayed on paper or in prototypes. The reasons are specific:
+The delivered score is a stack of incremental changes on stock SGLang's architecture. The structural ideas that could have moved the score further, above all decoding that keeps running while long prefills are admitted, stayed on paper or in prototypes. The winning entry shipped exactly that (see [the gap to the winner](#final-standing-and-the-gap-to-the-winner)); this one did not. The reasons are specific:
 
 - **Verification, not ideas, was the bottleneck.** The full model ran only on the judge: 8 scored runs and 17 checks in 8 days, with check queues of 44 to 60 hours at the start because the team sat outside the priority tiers. Parallel research produced a 65-entry archive of candidate designs; the measurement budget could test a handful.
 - **The 8-GPU node was never rented.** At 34 to 55 $/hour it needed a decision that was never taken, so no candidate was measured at 8 ranks before spending a judge run on it. Results from 2 ranks did not transfer to 8.
@@ -240,7 +274,7 @@ The numbers in this repository are the judge's; the forecasts and the interpreta
 
 ## Limitations
 
-- The final rank is unknown and provisional.
+- The entry finished outside the top 30, so the organizers did not rerun it on held-out data. Its score rests on one run on the public workload plus the second sample.
 - The projection split threshold (`MAX_TOKENS = 768`) was sized with this workload's 753-token follow-up turns in view; a general default should be derived from the collective's slot size alone.
 - The patches were tested on H200 only. Other GPUs keep SGLang's stock path by construction, but that was not measured.
 - The registry and several internal notes are in Italian.
